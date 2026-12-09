@@ -1,0 +1,47 @@
+import fs from "node:fs";
+import path from "node:path";
+import express, { type Express } from "express";
+import { buildBoard, buildMeta, type BoardSource } from "./board.ts";
+import { repoRoot } from "./paths.ts";
+
+export function createApp(source: BoardSource): Express {
+  const app = express();
+  app.disable("x-powered-by");
+
+  app.get("/api/health", (_request, response) => {
+    response.json({ ok: true, mode: source.mode });
+  });
+
+  app.get("/api/meta", (_request, response) => {
+    response.set("Cache-Control", "no-store");
+    response.json(buildMeta(source));
+  });
+
+  app.get("/api/departures", (request, response) => {
+    const stopId = typeof request.query.stopId === "string" ? request.query.stopId : "";
+    const directionId = request.query.directionId === "0" ? "0" : "1";
+    const board = buildBoard(source, stopId, directionId);
+    if (!board) {
+      response.status(404).json({ error: "Unknown stop" });
+      return;
+    }
+    response.set("Cache-Control", "no-store");
+    response.json(board);
+  });
+
+  const clientDist = path.join(repoRoot, "dist/client");
+  if (fs.existsSync(clientDist)) {
+    app.use(express.static(clientDist));
+    app.use((request, response, next) => {
+      if (request.method !== "GET" || request.path.startsWith("/api")) {
+        next();
+        return;
+      }
+      response.sendFile(path.join(clientDist, "index.html"), (error) => {
+        if (error) next();
+      });
+    });
+  }
+
+  return app;
+}

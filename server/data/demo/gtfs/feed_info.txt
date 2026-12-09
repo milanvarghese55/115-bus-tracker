@@ -1,0 +1,2 @@
+feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version
+National Transport Authority,https://www.nationaltransport.ie/,en,20261208,20271208,7B6CCD2E-5373-4073-B9D5-5B24CFA4B703

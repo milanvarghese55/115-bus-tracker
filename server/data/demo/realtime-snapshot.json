@@ -1,0 +1,154 @@
+{
+  "header": {
+    "gtfsRealtimeVersion": "2.0",
+    "timestamp": 1796803200
+  },
+  "entity": [
+    {
+      "id": "sample-1",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_11665",
+          "routeId": "2_115X_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 14,
+            "stopId": "8310B103381",
+            "scheduleRelationship": "SCHEDULED",
+            "departure": {
+              "delay": 180
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample-2",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_10901",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 1,
+            "stopId": "8310B103381",
+            "scheduleRelationship": "SCHEDULED",
+            "departure": {
+              "delay": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample-3",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_10858",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 14,
+            "stopId": "8310B103381",
+            "scheduleRelationship": "SCHEDULED",
+            "departure": {
+              "delay": 780
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample-4",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_10884",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "CANCELED"
+        },
+        "stopTimeUpdate": []
+      }
+    },
+    {
+      "id": "sample-5",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_10938",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 1,
+            "stopId": "8310B103381",
+            "scheduleRelationship": "SCHEDULED",
+            "departure": {
+              "delay": -120
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample-6",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "6067_10918",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 14,
+            "stopId": "8310B103381",
+            "scheduleRelationship": "SKIPPED"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sample-vehicle-1",
+      "vehicle": {
+        "trip": {
+          "tripId": "6067_11665",
+          "routeId": "2_115X_a"
+        },
+        "position": {
+          "latitude": 53.40407,
+          "longitude": -6.84782,
+          "bearing": 80
+        },
+        "vehicle": {
+          "id": "BE-1",
+          "label": "115X"
+        },
+        "timestamp": 1796803200
+      }
+    },
+    {
+      "id": "sample-vehicle-3",
+      "vehicle": {
+        "trip": {
+          "tripId": "6067_10858",
+          "routeId": "2_115_c_a"
+        },
+        "position": {
+          "latitude": 53.40407,
+          "longitude": -6.84782,
+          "bearing": 80
+        },
+        "vehicle": {
+          "id": "BE-3",
+          "label": "115"
+        },
+        "timestamp": 1796803200
+      }
+    }
+  ]
+}
