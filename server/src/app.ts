@@ -3,6 +3,7 @@ import path from "node:path";
 import express, { type Express } from "express";
 import { buildBoard, buildMeta, type BoardSource } from "./board.ts";
 import { repoRoot } from "./paths.ts";
+import { buildTrip } from "./trip.ts";
 
 export function createApp(source: BoardSource): Express {
   const app = express();
@@ -27,6 +28,20 @@ export function createApp(source: BoardSource): Express {
     }
     response.set("Cache-Control", "no-store");
     response.json(board);
+  });
+
+  app.get("/api/trip", (request, response) => {
+    const tripId = typeof request.query.tripId === "string" ? request.query.tripId : "";
+    const stopId = typeof request.query.stopId === "string" ? request.query.stopId : "";
+    const serviceDate =
+      typeof request.query.serviceDate === "string" ? request.query.serviceDate : "";
+    const trip = buildTrip(source, { tripId, stopId, serviceDate });
+    if (!trip) {
+      response.status(404).json({ error: "Unknown trip" });
+      return;
+    }
+    response.set("Cache-Control", "no-store");
+    response.json(trip);
   });
 
   const clientDist = path.join(repoRoot, "dist/client");

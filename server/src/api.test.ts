@@ -51,6 +51,22 @@ describe("HTTP API", () => {
     expect(
       board.departures.some((departure: { status: string }) => departure.status === "cancelled"),
     ).toBe(true);
+    expect(board.departures[0].serviceDate).toMatch(/^\d{8}$/);
+
+    const trip = await fetch(
+      `${base}/api/trip?tripId=${board.departures[0].tripId}&stopId=${meta.defaultStopId}&serviceDate=${board.departures[0].serviceDate}`,
+    ).then((response) => response.json());
+    expect(trip.boardingStopId).toBe(meta.defaultStopId);
+    expect(trip.stops.length).toBeGreaterThan(2);
+    expect(trip.stops.some((stop: { phase: string }) => stop.phase === "boarding")).toBe(true);
+    expect(trip.defaultDestinationStopId).toBeTruthy();
+  });
+
+  it("returns 404 for an unknown trip", async () => {
+    const response = await fetch(
+      `${base}/api/trip?tripId=nope&stopId=8310B103381&serviceDate=20261209`,
+    );
+    expect(response.status).toBe(404);
   });
 
   it("returns 404 for an unknown stop", async () => {

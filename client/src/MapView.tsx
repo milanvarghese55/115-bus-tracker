@@ -8,6 +8,8 @@ type Props = {
   stops: StopDto[];
   vehicles: VehicleDto[];
   selectedStopId: string;
+  selectedTripId: string | null;
+  onSelectVehicle: (tripId: string) => void;
 };
 
 type MapHandles = {
@@ -17,9 +19,18 @@ type MapHandles = {
   buses: L.LayerGroup;
 };
 
-export function MapView({ lines, stops, vehicles, selectedStopId }: Props) {
+export function MapView({
+  lines,
+  stops,
+  vehicles,
+  selectedStopId,
+  selectedTripId,
+  onSelectVehicle,
+}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const handles = useRef<MapHandles | null>(null);
+  const onSelectRef = useRef(onSelectVehicle);
+  onSelectRef.current = onSelectVehicle;
 
   useEffect(() => {
     if (!host.current || handles.current) return;
@@ -47,9 +58,9 @@ export function MapView({ lines, stops, vehicles, selectedStopId }: Props) {
     current.stops.clearLayers();
     for (const line of lines) {
       L.polyline(line.points, {
-        color: line.routeShortName === "115" ? "#c4161c" : "#8a8175",
-        weight: line.routeShortName === "115" ? 4 : 2,
-        opacity: 0.8,
+        color: line.routeShortName === "115" ? "#c4161c" : "#5c564c",
+        weight: line.routeShortName === "115" ? 4 : 3,
+        opacity: 0.85,
         dashArray: line.routeShortName === "115" ? undefined : "5 7",
       }).addTo(current.routes);
     }
@@ -79,25 +90,52 @@ export function MapView({ lines, stops, vehicles, selectedStopId }: Props) {
     const current = handles.current;
     if (!current) return;
     current.buses.clearLayers();
+    const seen = new Map<string, number>();
     vehicles.forEach((vehicle, index) => {
-      // Nudge each badge so two buses at the same stop don't sit on top of each other.
-      const shift = index * 14;
+      const selected = Boolean(vehicle.tripId && vehicle.tripId === selectedTripId);
+      const key = `${vehicle.latitude.toFixed(5)},${vehicle.longitude.toFixed(5)}`;
+      const overlap = seen.get(key) ?? 0;
+      seen.set(key, overlap + 1);
+      const shift = overlap * 34;
+      const route = vehicle.routeShortName ?? "115";
+      const size = selected ? 44 : 36;
       const marker = L.marker([vehicle.latitude, vehicle.longitude], {
         icon: L.divIcon({
-          className: `bus-icon bus-${vehicle.routeShortName ?? "115"}`,
-          html: `<span style="transform: translate(${shift}px, ${-shift}px)">${vehicle.routeShortName ?? "115"}</span>`,
-          iconSize: [36, 36],
-          iconAnchor: [18, 18],
+          className: `bus-icon bus-${route}${selected ? " selected" : ""}`,
+          html: `<span>${route}</span>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2 - shift, size / 2 + shift],
         }),
-        zIndexOffset: 800 + index,
+        zIndexOffset: selected ? 1200 : 800 + index,
       });
       const title = [vehicle.routeShortName, vehicle.headsign].filter(Boolean).join(" to ");
-      if (title) marker.bindTooltip(title, { direction: "top", offset: [0, -12] });
+      if (title) {
+        marker.bindTooltip(title, { direction: "top", offset: [0, -14] });
+        marker.bindPopup(
+          `<strong>${escapeHtml(vehicle.routeShortName ?? "115")}</strong> to ${escapeHtml(
+            vehicle.headsign ?? "destination",
+          )}`,
+        );
+      }
+      if (vehicle.tripId) {
+        marker.on("click", () => onSelectRef.current(vehicle.tripId as string));
+      }
       marker.addTo(current.buses);
+      if (selected) {
+        current.map.panTo([vehicle.latitude, vehicle.longitude], { animate: true });
+      }
     });
-  }, [vehicles]);
+  }, [vehicles, selectedTripId]);
 
   return (
     <div ref={host} className="map" role="img" aria-label="Map of route 115 stops and buses" />
   );
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
