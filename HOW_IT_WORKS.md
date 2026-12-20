@@ -148,9 +148,9 @@ The NTA's JSON uses the protobuf JSON names (`tripUpdate`, `stopTimeUpdate`). Ol
 
 That last rule is in the GTFS-Realtime spec. A long route like the 115 often only includes the next few stops in the feed, not all 25. If the bus was three minutes late at Kilcock and Maynooth has no row of its own, Maynooth is three minutes late too, until a later stop publishes a new number. The tests cover propagation, including the case where a later stop replaces the carried delay, and the case where the earlier stop only has an absolute time.
 
-After the join we drop buses whose expected time is more than 30 seconds in the past. A cancellation stays visible for 15 minutes after the scheduled time. We then sort by the expected time, because an early bus can overtake the one that was due first, and we keep 12 rows.
+After the join we drop buses whose expected time is more than 30 seconds in the past. A cancellation stays visible for 15 minutes after the scheduled time. We then sort by the expected time, because an early bus can overtake the one that was due first, and we keep 24 rows so a quieter Sunday still has room for a 115X after a run of 115s.
 
-Vehicle positions are a separate list: an id, a trip, a lat/lon, and sometimes a bearing. The map draws them. In live mode they come from the Vehicles feed. In demo mode we place a bus where it should be along the trip, shifted back by its delay, using the stop coordinates. That is a straight line between stops, which is good enough to show "the bus is still west of Enfield" and is not a road-snapped GPS trace.
+Vehicle positions are a separate list: an id, a trip, a lat/lon, and sometimes a bearing. The map draws them. In live mode they come from the Vehicles feed. In demo mode we place a bus where it should be along the trip, shifted back by its delay. Each stop is snapped onto the GTFS road shape, then the bus walks that polyline between the two stops. That follows the bends through Kilcock and Maynooth instead of cutting a straight line across fields. If a trip has no shape, the old stop-to-stop line is the fallback.
 
 ## Demo mode and live mode
 
@@ -175,8 +175,9 @@ The refresh matters. The NTA has warned that trip ids are generated for a feed a
 4. Demo or live updates are applied.
 5. The JSON comes back with ISO times, a delay in seconds, and a status. The browser formats "21:53" and "1 hr 12 min" with the same functions the tests use (`shared/time.ts`), and recomputes the due label every 15 seconds. A full refresh happens every 30 seconds, and again when you change stop or direction.
 6. Changing direction looks for the stop with the same display name on the other side of the road. Enfield and Maynooth University both have one.
+7. Tapping a bus asks `/api/trip?tripId=…&stopId=…&serviceDate=…`. The server rebuilds every stop on that trip, applies the same delay rules, and marks each stop as passed, boarding, or upcoming. The browser then lets you pick a destination further along and computes arrival time and journey duration from those expected clocks.
 
-The UI is deliberately small: a hero for the next bus, a list for the ones after it, and a map. Leaflet draws the shape, a dot per stop, and a badge per bus. Tiles come from OpenStreetMap. There is no map API key.
+The UI is deliberately small: a hero for the next bus, a list for the ones after it, and a map. Leaflet draws the shape, a dot per stop, and a badge per bus. Tiles come from OpenStreetMap. There is no map API key. Favourite stops and the route filters live in the browser (`localStorage`), not on the server.
 
 ## Design decisions and trade-offs
 
@@ -193,6 +194,12 @@ The UI is deliberately small: a hero for the next bus, a list for the ones after
 **In-memory state for one route.** A `Map` from stop id to stop times is enough for a few thousand trips. There is no database. That would be the wrong tool until we stored history or served every route in Ireland.
 
 **Alias for Street Side Cafe.** Putting a local name in the UI is honest only if the code says it is an alias. The raw NTA name is still on the stop object as `name`.
+
+**Timeline on the server, destination maths in the browser.** The stop list needs the timetable and the realtime join, so it stays next to the board. Once those expected times exist, picking Maynooth or Dublin is a subtraction. Doing that in the browser keeps the destination picker instant.
+
+**Demo buses follow `shapes.txt`.** A straight line between stops is easier, and it is wrong on this corridor: the road dog-legs. Snapping each stop to the nearest point on the shape, then interpolating by distance along the line, is enough for a demo. Live mode still trusts the GPS point from the Vehicles feed.
+
+**Filters and favourites stay in the browser.** They are personal, they do not need the API key, and they should survive a refresh. The server still returns every variant so the toggles can show counts.
 
 ## Things that will go wrong, and what the code does
 
@@ -245,7 +252,7 @@ Every function takes `now` as an argument. The tests pass a fixed `Date`, such a
 Trip ids can change. Delays would stop matching and every row would look on time. Live mode downloads a new zip, trims route 115, and swaps it in. Demo mode keeps the bundled extract until you run the trim script. Vehicle positions can still be filtered by route id, which has been stable.
 
 **Why not put the whole national feed in the browser?**
-It is enormous, the key would leak, and the browser would redo the join on every laptop. The server does it once and sends twelve rows.
+It is enormous, the key would leak, and the browser would redo the join on every laptop. The server does it once and sends up to 24 rows.
 
 **How would you scale it past one route?**
 Keep the trim-and-index approach, but store the index in a database or a memory map per route, and keep polling the national realtime feed once. The expensive part is the national stop-time file, which we already stream. I would not poll the NTA from each user.
@@ -255,3 +262,18 @@ The NTA data is Creative Commons Attribution 4.0. The code is MIT. The README an
 
 **Why Express and Vite, in one sentence?**
 Express holds the key and the timetable, Vite is a fast React dev server, and a proxy makes them look like one origin so the browser stays simple.
+
+**How does the journey timeline get its times?**
+The board only needed one stop. The timeline asks for the whole trip, rebuilds a scheduled call at every stop, and runs the same `applyTripUpdates` join. A delay at Enfield is carried forward to Maynooth unless a later stop publishes a new number. Passed, boarding and upcoming are just comparisons of `stop_sequence` with the stop you are waiting at.
+
+**How is the destination ETA calculated?**
+Arrival at the chosen stop, minus the expected departure from the boarding stop. If either stop is cancelled or skipped, there is no ETA, because inventing one would send you to a bus that will not pick you up or set you down.
+
+**Why filter 115C and 115X in the browser?**
+The server already built the departure rows. Filtering locally keeps the counts honest ("2 buses" on a toggle you just turned off) and avoids another round trip. At least one variant stays on, so the board cannot be emptied by accident.
+
+**Why save favourites in localStorage?**
+A commuter checks the same two or three stops. The server does not know who they are, and it should not. `localStorage` keeps Enfield towards Dublin, Maynooth University, and the Dublin stop for the trip home, including direction, on that phone.
+
+**Why interpolate demo buses along the shape?**
+The map already draws `shapes.txt`. If the demo bus cut a straight line between stops it would leave the red line at every bend. Snapping stops onto the shape and walking the polyline keeps the badge on the road. Live buses still use the GPS coordinate from the feed.

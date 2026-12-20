@@ -2,7 +2,7 @@
 
 A departure board for **Bus Éireann route 115**, the bus between Enfield, Kilcock, Maynooth University and Dublin (S. O'Casey Bridge). It also shows the **115C** and **115X** Mullingar variants when they serve the stop you picked.
 
-Pick a direction and a stop. The board lists the next departures and arrivals, with the scheduled time, the realtime time, and how long until the bus. Delays, early buses, cancellations and skipped stops are highlighted. A map shows the route and, when the feed has them, live bus positions. The page refreshes itself.
+Pick a direction and a stop. The board lists the next departures and arrivals, with the scheduled time, the realtime time, and how long until the bus. Delays, early buses, cancellations and skipped stops are highlighted. Tap a bus to open its stop-by-stop journey, pick a destination, and see the estimated arrival. A map shows the route and, when the feed has them, live bus positions. The page refreshes itself.
 
 It is a small full-stack project aimed at a summer software internship: one command to run, tests on the timetable logic, and a write-up in [HOW_IT_WORKS.md](HOW_IT_WORKS.md) that explains the data.
 
@@ -11,12 +11,17 @@ It is a small full-stack project aimed at a summer software internship: one comm
 ## Features
 
 - Direction and stop picker. Enfield (Street Side Cafe), towards Dublin, is the default. Maynooth University is one of the pinned stops.
+- Favourite stops, with direction, saved in the browser so Enfield, Maynooth University and Dublin are one tap away.
+- Route filters for `115`, `115C` and `115X`, with a count on each toggle and a clear empty state.
+- A glanceable **Next bus** card: countdown, route badge, scheduled versus expected time, and delay or status.
 - Next departures and arrivals. The last stop of a trip is shown as an arrival.
 - Scheduled time, expected time, and a "due in" label that counts down.
 - Delays of two minutes or more, early buses, cancellations and skipped stops are marked.
-- 115C and 115X trips appear on the same board, with their own route badge.
-- Auto-refresh every 30 seconds. The clock on the page ticks sooner than that.
-- A map of the route, the stops, and bus positions.
+- Tap a bus to open a stop-by-stop timeline: passed stops, the boarding stop, upcoming stops, and propagated delays, skips or cancellations.
+- Pick a destination further along the trip. The default is Maynooth University or Dublin when heading inbound, and Enfield when heading outbound. The card shows the estimated arrival and the journey duration.
+- Selecting a bus on the board highlights it on the map. Clicking a bus marker selects it on the board.
+- Auto-refresh every 30 seconds. The clock on the page ticks every second.
+- A map of the route, the stops, and bus positions. Demo buses follow the road shape, not a straight line between stops.
 - **Demo mode** when no API key is set, so the app runs immediately after clone. A banner says so.
 - **Live mode** when `NTA_API_KEY` is set. The key stays on the server.
 
@@ -92,10 +97,11 @@ client/                 React UI (Vite root)
 server/src/index.ts     process entry: config, store, HTTP
 server/src/app.ts       Express routes
 server/src/board.ts     turns a timetable + feed into a JSON board
+server/src/trip.ts      stop-by-stop timeline for one selected trip
 server/src/gtfs/        CSV parser, calendar, departures, zip trimmer
 server/src/realtime/    GTFS-Realtime parser, delay rules, demo snapshot
 server/data/demo/       bundled timetable and sample realtime snapshot
-shared/                 time formatting used by the server and the browser
+shared/                 time formatting, journey ETA, route filters, road-shape interpolation
 scripts/                rebuild the demo timetable from a GTFS zip
 .github/workflows/ci.yml
 ```
@@ -109,7 +115,7 @@ npm run format:check # Prettier
 npm run typecheck    # tsc --noEmit
 ```
 
-The tests cover CSV parsing, which calendar dates a service runs, scheduled departures (including a trip past midnight), delay maths, cancellations, skipped stops, delay propagation, the demo snapshot, and the HTTP API in demo mode. GitHub Actions runs lint, format, types, tests and the production build.
+The tests cover CSV parsing, which calendar dates a service runs, scheduled departures (including a trip past midnight), delay maths, cancellations, skipped stops, delay propagation, the trip timeline and destination ETA, route-variant filtering, road-shape interpolation, the demo snapshot, and the HTTP API in demo mode. GitHub Actions runs lint, format, types, tests and the production build.
 
 To rebuild the bundled timetable from a fresh zip:
 
@@ -124,12 +130,10 @@ npx tsx scripts/write-demo-snapshot.ts
 
 ## Future improvements
 
-- A toggle to hide 115C and 115X.
 - Service alerts, if the NTA adds that feed.
 - Irish stop names from `translations.txt`.
-- Remembering more than one favourite stop.
 - A punctuality chart from stored delays.
-- Drawing demo buses along the road shape, rather than in a straight line between stops.
+- Snapping live GPS points onto the road shape when the feed is noisy.
 
 ## Data and licence
 

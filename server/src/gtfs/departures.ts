@@ -75,3 +75,49 @@ export function scheduledCalls(
   );
   return results;
 }
+
+/**
+ * Every scheduled call on one trip and service date, in stop order.
+ * The boarding stop uses the departure clock, matching the board. Every later
+ * stop uses arrival, so a destination ETA is when the bus gets there.
+ */
+export function scheduledTripCalls(
+  dataset: GtfsDataset,
+  tripId: string,
+  serviceDate: string,
+  boardingSequence?: number,
+): ScheduledCall[] {
+  const trip = dataset.trips.get(tripId);
+  if (!trip) return [];
+  const route = dataset.routes.get(trip.routeId);
+  if (!route) return [];
+  const last = dataset.lastSequence.get(tripId) ?? -1;
+  const results: ScheduledCall[] = [];
+
+  for (const stopTime of dataset.stopTimesByTrip.get(tripId) ?? []) {
+    const stop = dataset.stops.get(stopTime.stopId);
+    if (!stop) continue;
+    const isLastStop = stopTime.stopSequence === last;
+    const isBoarding =
+      boardingSequence === undefined
+        ? results.length === 0
+        : stopTime.stopSequence === boardingSequence;
+    const clock = isLastStop
+      ? stopTime.arrivalTime || stopTime.departureTime
+      : isBoarding
+        ? stopTime.departureTime || stopTime.arrivalTime
+        : stopTime.arrivalTime || stopTime.departureTime;
+    if (!clock) continue;
+    results.push({
+      trip,
+      route,
+      stop,
+      serviceDate,
+      scheduled: gtfsTimeOnServiceDate(serviceDate, clock, dataset.timezone),
+      kind: isBoarding && !isLastStop ? "departure" : "arrival",
+      stopSequence: stopTime.stopSequence,
+      isLastStop,
+    });
+  }
+  return results;
+}

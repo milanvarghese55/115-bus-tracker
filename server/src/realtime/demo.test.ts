@@ -10,9 +10,9 @@ const dataset = buildDataset({
   routes: "route_id,route_short_name,route_long_name\nr1,115,Dublin - Mullingar\n",
   stops: "stop_id,stop_name,stop_lat,stop_lon\nA,Enfield,53.41,-6.83\nB,Kilcock,53.40,-6.67\n",
   trips: [
-    "route_id,service_id,trip_id,trip_headsign,direction_id",
-    "r1,week,early,Dublin,1",
-    "r1,week,later,Dublin,1",
+    "route_id,service_id,trip_id,trip_headsign,direction_id,shape_id",
+    "r1,week,early,Dublin,1,road",
+    "r1,week,later,Dublin,1,road",
   ].join("\n"),
   stopTimes: [
     "trip_id,arrival_time,departure_time,stop_id,stop_sequence",
@@ -23,6 +23,12 @@ const dataset = buildDataset({
   ].join("\n"),
   calendar:
     "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nweek,1,1,1,1,1,1,1,20260101,20261231\n",
+  shapes: [
+    "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence",
+    "road,53.41,-6.83,1",
+    "road,53.41,-6.75,2",
+    "road,53.40,-6.67,3",
+  ].join("\n"),
 });
 
 const template: FeedMessage = {

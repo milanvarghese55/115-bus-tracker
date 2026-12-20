@@ -1,3 +1,4 @@
+import { interpolateAlongRoute, type TimedStop } from "../../../shared/shape.ts";
 import { gtfsTimeOnServiceDate } from "../../../shared/time.ts";
 import type { GtfsDataset } from "../gtfs/dataset.ts";
 import type { ScheduledCall } from "../gtfs/departures.ts";
@@ -120,7 +121,7 @@ function busPosition(
   call: ScheduledCall,
   effectiveNowMs: number,
 ): { lat: number; lon: number; bearing?: number } {
-  const points: { when: number; lat: number; lon: number }[] = [];
+  const points: TimedStop[] = [];
   for (const stopTime of dataset.stopTimesByTrip.get(call.trip.tripId) ?? []) {
     const stop = dataset.stops.get(stopTime.stopId);
     const clock = stopTime.departureTime || stopTime.arrivalTime;
@@ -132,38 +133,6 @@ function busPosition(
     });
   }
   if (points.length === 0) return { lat: call.stop.lat, lon: call.stop.lon };
-  if (effectiveNowMs <= points[0].when) {
-    return {
-      ...endpoint(points[0]),
-      bearing: points[1] ? bearing(points[0], points[1]) : undefined,
-    };
-  }
-  for (let index = 1; index < points.length; index += 1) {
-    if (effectiveNowMs <= points[index].when) {
-      const previous = points[index - 1];
-      const next = points[index];
-      const span = next.when - previous.when;
-      const fraction = span <= 0 ? 1 : (effectiveNowMs - previous.when) / span;
-      const clamped = Math.min(1, Math.max(0, fraction));
-      return {
-        lat: previous.lat + (next.lat - previous.lat) * clamped,
-        lon: previous.lon + (next.lon - previous.lon) * clamped,
-        bearing: bearing(previous, next),
-      };
-    }
-  }
-  return endpoint(points[points.length - 1]);
-}
-
-function endpoint(point: { lat: number; lon: number }): { lat: number; lon: number } {
-  return { lat: point.lat, lon: point.lon };
-}
-
-function bearing(from: { lat: number; lon: number }, to: { lat: number; lon: number }): number {
-  const lat1 = (from.lat * Math.PI) / 180;
-  const lat2 = (to.lat * Math.PI) / 180;
-  const dLon = ((to.lon - from.lon) * Math.PI) / 180;
-  const y = Math.sin(dLon) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-  return (Math.atan2(y, x) * 180) / Math.PI;
+  const shape = call.trip.shapeId ? dataset.shapes.get(call.trip.shapeId) : undefined;
+  return interpolateAlongRoute(points, effectiveNowMs, shape);
 }

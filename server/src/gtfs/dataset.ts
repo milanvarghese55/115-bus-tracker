@@ -70,6 +70,7 @@ export type GtfsDataset = {
   lastSequence: Map<string, number>;
   calendars: Map<string, Calendar>;
   calendarDates: Map<string, CalendarDate[]>;
+  shapes: Map<string, [number, number][]>;
   routeLines: RouteLine[];
   stopsByDirection: Map<string, Stop[]>;
 };
@@ -227,6 +228,7 @@ export function buildDataset(files: GtfsFiles): GtfsDataset {
     lastSequence,
     calendars,
     calendarDates,
+    shapes,
     routeLines: [],
     stopsByDirection: new Map(),
   };

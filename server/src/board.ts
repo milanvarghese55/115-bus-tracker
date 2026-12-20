@@ -11,7 +11,7 @@ import { synthesizeDemoFeed } from "./realtime/demo.ts";
 import type { FeedMessage, TripUpdate, VehiclePosition } from "./realtime/types.ts";
 import type { GtfsDataset } from "./gtfs/dataset.ts";
 
-const LIMIT = 12;
+const LIMIT = 24;
 const PAST_MS = 30_000;
 const CANCELLED_KEEP_MS = 15 * 60 * 1000;
 
@@ -68,21 +68,7 @@ export function buildBoard(
   if (!stop || (directionId !== "0" && directionId !== "1")) return null;
 
   const scheduled = scheduledCalls(source.dataset, { stopId, directionId, now }).slice(0, 40);
-  let updates = source.tripUpdates;
-  let vehicles = source.vehicles;
-  if (source.mode === "demo") {
-    // Decorate the next buses, not ones that left during the lookback window,
-    // so a delay or cancellation is actually on screen.
-    const upcoming = scheduled.filter((call) => call.scheduled.getTime() >= now.getTime() - 60_000);
-    const feed = synthesizeDemoFeed(
-      upcoming.length > 0 ? upcoming : scheduled,
-      source.snapshot,
-      source.dataset,
-      now,
-    );
-    updates = feed.tripUpdates;
-    vehicles = feed.vehicles;
-  }
+  const { updates, vehicles } = resolveFeed(source, scheduled, now);
 
   const departures = applyTripUpdates(scheduled, updates, source.dataset)
     .filter((call) => keepCall(call, now))
@@ -133,7 +119,32 @@ function toDeparture(call: TimedCall): DepartureDto {
     delaySeconds: call.delaySeconds,
     status: call.status,
     stopSequence: call.stopSequence,
+    serviceDate: call.serviceDate,
   };
+}
+
+/**
+ * Demo mode copies a sample delay pattern onto the next buses at this stop.
+ * Live mode returns the cached national feed, already filtered to route 115.
+ */
+export function resolveFeed(
+  source: BoardSource,
+  scheduled: ReturnType<typeof scheduledCalls>,
+  now: Date,
+): { updates: BoardSource["tripUpdates"]; vehicles: BoardSource["vehicles"] } {
+  if (source.mode !== "demo") {
+    return { updates: source.tripUpdates, vehicles: source.vehicles };
+  }
+  // Decorate the next buses, not ones that left during the lookback window,
+  // so a delay or cancellation is actually on screen.
+  const upcoming = scheduled.filter((call) => call.scheduled.getTime() >= now.getTime() - 60_000);
+  const feed = synthesizeDemoFeed(
+    upcoming.length > 0 ? upcoming : scheduled,
+    source.snapshot,
+    source.dataset,
+    now,
+  );
+  return { updates: feed.tripUpdates, vehicles: feed.vehicles };
 }
 
 function toVehicle(dataset: GtfsDataset, vehicle: VehiclePosition): VehicleDto {

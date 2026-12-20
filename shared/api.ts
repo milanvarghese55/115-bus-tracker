@@ -54,6 +54,7 @@ export type DepartureDto = {
   delaySeconds: number;
   status: CallStatus;
   stopSequence: number;
+  serviceDate: string;
 };
 
 export type VehicleDto = {
@@ -77,4 +78,35 @@ export type DeparturesResponse = {
   directionId: string;
   departures: DepartureDto[];
   vehicles: VehicleDto[];
+};
+
+export type TripStopPhase = "passed" | "boarding" | "upcoming";
+
+export type TripStopDto = {
+  stopId: string;
+  name: string;
+  displayName: string;
+  stopSequence: number;
+  scheduled: string;
+  expected: string;
+  delaySeconds: number;
+  status: CallStatus;
+  kind: "departure" | "arrival";
+  phase: TripStopPhase;
+};
+
+export type TripResponse = {
+  mode: "demo" | "live";
+  realtime: RealtimeState;
+  generatedAt: string;
+  tripId: string;
+  routeShortName: string;
+  routeLongName: string;
+  headsign: string;
+  directionId: string;
+  serviceDate: string;
+  boardingStopId: string;
+  boardingSequence: number;
+  defaultDestinationStopId: string | null;
+  stops: TripStopDto[];
 };
