@@ -30,6 +30,21 @@ export function createApp(source: BoardSource): Express {
     response.json(board);
   });
 
+  app.use("/engine", async (request, response) => {
+    const engineUrl = (process.env.ENGINE_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+    try {
+      const target = `${engineUrl}${request.originalUrl}`;
+      const upstream = await fetch(target);
+      const body = await upstream.text();
+      response.status(upstream.status);
+      const contentType = upstream.headers.get("content-type");
+      if (contentType) response.set("Content-Type", contentType);
+      response.send(body);
+    } catch {
+      response.status(503).json({ error: "engine_unavailable" });
+    }
+  });
+
   app.get("/api/trip", (request, response) => {
     const tripId = typeof request.query.tripId === "string" ? request.query.tripId : "";
     const stopId = typeof request.query.stopId === "string" ? request.query.stopId : "";

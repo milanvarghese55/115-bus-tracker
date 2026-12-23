@@ -1,0 +1,55 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: transit-engine
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/transit}
+    username: ${SPRING_DATASOURCE_USERNAME:transit}
+    password: ${SPRING_DATASOURCE_PASSWORD:transit}
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 250ms
+      connect-timeout: 250ms
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: transit-engine
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+transit:
+  timezone: Europe/Dublin
+  nta-api-key: ${NTA_API_KEY:}
+  trip-updates-url: ${TRIP_UPDATES_URL:https://api.nationaltransport.ie/gtfsr/v2/TripUpdates?format=json}
+  vehicles-url: ${VEHICLES_URL:https://api.nationaltransport.ie/gtfsr/v2/Vehicles?format=json}
+  poll-ms: ${POLL_MS:30000}
+  demo-gtfs-dir: ${DEMO_GTFS_DIR:../server/data/demo/gtfs}
+  demo-snapshot: ${DEMO_SNAPSHOT:../server/data/demo/realtime-snapshot.json}
+  history-days: ${HISTORY_DAYS:28}
+  seed-on-startup: true
+  cache:
+    board-ttl-seconds: 30
+    eta-ttl-seconds: 30
+    distribution-ttl-seconds: 300
+    reliability-ttl-seconds: 300

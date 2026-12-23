@@ -4,3 +4,8 @@ coverage
 .cache
 server/data/demo/gtfs
 package-lock.json
+engine/target
+engine/.mvn
+engine/mvnw
+engine/mvnw.cmd
+engine/src

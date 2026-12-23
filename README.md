@@ -2,9 +2,11 @@
 
 A departure board for **Bus Éireann route 115**, the bus between Enfield, Kilcock, Maynooth University and Dublin (S. O'Casey Bridge). It also shows the **115C** and **115X** Mullingar variants when they serve the stop you picked.
 
+This repository is now an **Irish Transit Ingestion & Probabilistic ETA Engine**: the original TypeScript board stays intact, and a Java 21 / Spring Boot service stores delay history, computes ST221 statistics, and returns a p50–p90/p95 arrival window.
+
 Pick a direction and a stop. The board lists the next departures and arrivals, with the scheduled time, the realtime time, and how long until the bus. Delays, early buses, cancellations and skipped stops are highlighted. Tap a bus to open its stop-by-stop journey, pick a destination, and see the estimated arrival. A map shows the route and, when the feed has them, live bus positions. The page refreshes itself.
 
-It is a small full-stack project aimed at a summer software internship: one command to run, tests on the timetable logic, and a write-up in [HOW_IT_WORKS.md](HOW_IT_WORKS.md) that explains the data.
+It is a small full-stack project aimed at a summer software internship: one command to run the board, an optional Docker stack for the statistics engine, tests on the timetable and the estimators, and a write-up in [HOW_IT_WORKS.md](HOW_IT_WORKS.md) that explains the data.
 
 ![Route 115 departure board in demo mode, Enfield towards Dublin](docs/screenshot.png)
 
@@ -24,24 +26,60 @@ It is a small full-stack project aimed at a summer software internship: one comm
 - A map of the route, the stops, and bus positions. Demo buses follow the road shape, not a straight line between stops.
 - **Demo mode** when no API key is set, so the app runs immediately after clone. A banner says so.
 - **Live mode** when `NTA_API_KEY` is set. The key stays on the server.
+- When the Java engine is running, the board also shows a probabilistic arrival window, on-time rate with a Wilson interval, and a delay-distribution summary labelled `SIMULATED` or `LIVE`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph nta [NTA]
+    TripUpdates[TripUpdates JSON]
+    Vehicles[Vehicles JSON]
+    Timetable[GTFS extract]
+  end
+  subgraph ts [TypeScript board]
+    Express[Express :3001]
+    React[React / Vite :5173]
+  end
+  subgraph engine [Java engine :8080]
+    Poller[GTFS-RT poller]
+    Stats[Pure Java stats]
+    Api[REST + OpenAPI]
+  end
+  Postgres[(PostgreSQL 16)]
+  Redis[(Redis)]
+  Timetable --> Express
+  TripUpdates --> Express
+  Vehicles --> Express
+  Express --> React
+  Timetable --> Poller
+  TripUpdates --> Poller
+  Vehicles --> Poller
+  Poller --> Postgres
+  Postgres --> Stats
+  Stats --> Api
+  Api --> Redis
+  Redis --> Api
+  Api --> React
+```
+
+The browser still talks to Express for the live board. Vite proxies `/engine` to the Java service. If the engine is down, `npm run dev` keeps working and the reliability panel stays hidden.
 
 ## Tech stack
 
-| Piece    | Choice                    |
-| -------- | ------------------------- |
-| Language | TypeScript                |
-| UI       | React, Vite               |
-| API      | Express                   |
-| Map      | Leaflet and OpenStreetMap |
-| Tests    | Vitest                    |
-| Style    | ESLint and Prettier       |
-| CI       | GitHub Actions            |
-
-The browser never sees the NTA key. Vite proxies `/api` to Express during development. In production, Express serves the built page and the API from one process.
+| Piece  | Choice                                    |
+| ------ | ----------------------------------------- |
+| Board  | TypeScript, React, Vite, Express, Leaflet |
+| Engine | Java 21, Spring Boot 3.5, Maven Wrapper   |
+| Store  | PostgreSQL 16, Flyway                     |
+| Cache  | Redis                                     |
+| Tests  | Vitest, JUnit 5, Testcontainers, k6       |
+| Style  | ESLint and Prettier                       |
+| CI     | GitHub Actions                            |
 
 ## Run it
 
-You need Node.js 20 or newer.
+You need Node.js 20 or newer. The board alone does not need Docker or Java.
 
 ```bash
 npm install
@@ -50,11 +88,22 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173).
 
+### With the statistics engine
+
+You need Docker, plus the Node board above.
+
+```bash
+docker compose up --build
+npm run dev
+```
+
+The engine listens on [http://localhost:8080](http://localhost:8080). Swagger UI is at [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html). First boot seeds about four weeks of labelled `SIMULATED` delay history from the bundled route 115 timetable.
+
 ### Without an API key (demo mode)
 
-Do nothing with secrets. `npm run dev` loads a trimmed copy of the real NTA timetable for routes 115, 115C and 115X, then overlays a sample GTFS-Realtime snapshot (a few delays, one cancellation, one skipped stop, and a couple of bus positions). The amber **Demo data** banner is the signal that this is not the live feed.
+Do nothing with secrets. `npm run dev` loads a trimmed copy of the real NTA timetable for routes 115, 115C and 115X, then overlays a sample GTFS-Realtime snapshot. The amber **Demo data** banner is the signal that this is not the live feed.
 
-The sample delays are reapplied to whatever the next buses are, so the board is still interesting after the morning the snapshot was captured.
+The Java engine, when no `NTA_API_KEY` is set, stays in `DEMO` mode and labels every statistics response `SIMULATED`.
 
 ### With an API key (live mode)
 
@@ -70,14 +119,12 @@ cp .env.example .env
 NTA_API_KEY=your-primary-key
 ```
 
-4. Restart `npm run dev`.
+4. Restart `npm run dev`. For the engine, export the same variable before `docker compose up`.
 
 The server sends the key as the `x-api-key` header. It polls two feeds every 30 seconds:
 
 - Trip updates: `https://api.nationaltransport.ie/gtfsr/v2/TripUpdates?format=json`
 - Vehicle positions: `https://api.nationaltransport.ie/gtfsr/v2/Vehicles?format=json`
-
-Static timetables do not need the key. On startup in live mode the server downloads [GTFS_Realtime.zip](https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip), keeps only route 115, and caches the result for 12 hours under `.cache/` (gitignored). That zip is the timetable the NTA says to join with the realtime feed. Until the download finishes, the bundled timetable is used. If the key is rejected, the page says so and keeps showing the schedule.
 
 `.env` is gitignored. Do not commit a key.
 
@@ -88,7 +135,31 @@ npm run build
 npm start
 ```
 
-Express serves the built client and the API on port 3001.
+Express serves the built client and the API on port 3001. `/engine` is proxied to `ENGINE_URL` (default `http://127.0.0.1:8080`) and returns 503 if the engine is down.
+
+## Engine API
+
+| Method | Path                                                          | What it returns                                                                   |
+| ------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/engine/api/status`                                          | `LIVE` vs `DEMO`, ingest freshness, row count, Redis reachability, cache counters |
+| GET    | `/engine/api/distribution?routeId=115&stopId=…&directionId=1` | n, mean, sample sd, p50/p90/p95, on-time rate, mean CI, Wilson CI                 |
+| GET    | `/engine/api/reliability?routeId=115&directionId=1`           | Most delayed stop-hour buckets on the corridor                                    |
+| GET    | `/engine/api/eta?tripId=…&stopId=…&destinationStopId=…`       | p50/p90/p95 arrival window                                                        |
+| GET    | `/engine/api/board?stopId=…&directionId=1`                    | Probabilistic departure board                                                     |
+| GET    | `/actuator/prometheus`                                        | Cache hit/miss/fallback counters                                                  |
+
+## Benchmarks
+
+Measured on 23 December 2026 against the local Docker stack after the demo seeder wrote **44,372** `SIMULATED` delay observations. k6 ran on the same machine. `board.js` uses 10 VUs for 20 s and sleeps 0.1 s between iterations, so its request rate is sleep-bound. `cold.js` hits `/distribution` with 5 VUs for 15 s and no sleep.
+
+| Scenario                                      | Requests | Throughput      | p50        | p95        | p99        | Error rate |
+| --------------------------------------------- | -------- | --------------- | ---------- | ---------- | ---------- | ---------- |
+| Warm Redis (`board.js`)                       | 3,834    | 191.039 req/s   | 1.507 ms   | 3.639 ms   | 11.231 ms  | 0.00%      |
+| Cold start, then cache fills (`board.js`)     | 3,770    | 187.962 req/s   | 1.392 ms   | 3.152 ms   | 4.853 ms   | 0.00%      |
+| Distribution, 5 VUs, no sleep (`cold.js`)     | 51,578   | 3,438.322 req/s | 1.189 ms   | 2.379 ms   | 4.488 ms   | 0.00%      |
+| Redis paused, PostgreSQL fallback (`cold.js`) | 150      | 9.888 req/s     | 505.076 ms | 507.911 ms | 508.922 ms | 0.00%      |
+
+The cold-start run still returned HTTP 200 on every request. The slowest request in that run was 491.969 ms, which is the first miss while the board query ran against PostgreSQL. With Redis paused, every request still returned 200; latency sits near the 250 ms Redis timeout, twice, because a read-through does a get and a later status ping can wait as well.
 
 ## Project structure
 
@@ -102,6 +173,9 @@ server/src/gtfs/        CSV parser, calendar, departures, zip trimmer
 server/src/realtime/    GTFS-Realtime parser, delay rules, demo snapshot
 server/data/demo/       bundled timetable and sample realtime snapshot
 shared/                 time formatting, journey ETA, route filters, road-shape interpolation
+engine/                 Java 21 ingestion, Flyway schema, stats, Redis cache, OpenAPI
+engine/loadtest/        k6 scripts
+docker-compose.yml      postgres, redis, engine
 scripts/                rebuild the demo timetable from a GTFS zip
 .github/workflows/ci.yml
 ```
@@ -115,7 +189,16 @@ npm run format:check # Prettier
 npm run typecheck    # tsc --noEmit
 ```
 
-The tests cover CSV parsing, which calendar dates a service runs, scheduled departures (including a trip past midnight), delay maths, cancellations, skipped stops, delay propagation, the trip timeline and destination ETA, route-variant filtering, road-shape interpolation, the demo snapshot, and the HTTP API in demo mode. GitHub Actions runs lint, format, types, tests and the production build.
+```bash
+cd engine
+./mvnw test          # JUnit + Testcontainers (needs Docker)
+```
+
+The TypeScript tests cover CSV parsing, which calendar dates a service runs, scheduled departures (including a trip past midnight), delay maths, cancellations, skipped stops, delay propagation, the trip timeline and destination ETA, route-variant filtering, road-shape interpolation, the demo snapshot, and the HTTP API in demo mode.
+
+The Java tests cover GTFS-RT parsing, hand-computed delay statistics, probabilistic ETA fallback, cache fallback, Flyway, duplicate-poll idempotency, distribution queries, Redis hit/miss, and REST endpoints.
+
+GitHub Actions runs the TypeScript checks and `./mvnw test`.
 
 To rebuild the bundled timetable from a fresh zip:
 
@@ -124,15 +207,21 @@ npm run trim-gtfs -- /path/to/GTFS_Realtime.zip
 npx tsx scripts/write-demo-snapshot.ts
 ```
 
+To repeat the load test against a running engine:
+
+```bash
+k6 run engine/loadtest/board.js
+k6 run engine/loadtest/cold.js
+```
+
 ## How it works
 
-[HOW_IT_WORKS.md](HOW_IT_WORKS.md) walks through GTFS, GTFS-Realtime, the request path, and the design choices. It ends with interview questions and short answers.
+[HOW_IT_WORKS.md](HOW_IT_WORKS.md) walks through GTFS, GTFS-Realtime, the ingestion pipeline, the PostgreSQL schema, Redis caching, the ST221 formulas, and interview questions.
 
 ## Future improvements
 
 - Service alerts, if the NTA adds that feed.
 - Irish stop names from `translations.txt`.
-- A punctuality chart from stored delays.
 - Snapping live GPS points onto the road shape when the feed is noisy.
 
 ## Data and licence

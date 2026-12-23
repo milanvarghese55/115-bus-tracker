@@ -13,6 +13,7 @@ export default defineConfig({
     fs: { allow: [root] },
     proxy: {
       "/api": "http://127.0.0.1:3001",
+      "/engine": "http://127.0.0.1:8080",
     },
   },
   build: {

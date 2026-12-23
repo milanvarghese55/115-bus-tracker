@@ -1,0 +1,3 @@
+route_id,service_id,trip_id,trip_headsign,direction_id,shape_id
+2_115_c_a,WD,trip-am,Dublin,1,shape-1
+2_115_c_a,WD,trip-pm,Dublin,1,shape-1
