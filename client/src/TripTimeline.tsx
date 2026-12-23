@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CallStatus, TripResponse, TripStopDto } from "../../shared/api.ts";
+import type { EngineEta } from "../../shared/engine.ts";
 import { destinationEta, formatDuration, remainingStops } from "../../shared/journey.ts";
 import { formatClock, formatDelay } from "../../shared/time.ts";
+import { getEngineEta } from "./engineApi.ts";
 
 const STATUS_LABEL: Record<CallStatus, string> = {
   "on-time": "On time",
@@ -23,10 +25,32 @@ export function TripTimeline({ trip, destinationStopId, onDestinationChange, onC
   const eta = destinationEta(trip.stops, trip.boardingStopId, destinationStopId);
   const destination = trip.stops.find((stop) => stop.stopId === destinationStopId);
   const panel = useRef<HTMLElement>(null);
+  const [engineEta, setEngineEta] = useState<EngineEta | null>(null);
 
   useEffect(() => {
     panel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [trip.tripId]);
+
+  useEffect(() => {
+    if (!destinationStopId) {
+      setEngineEta(null);
+      return;
+    }
+    const controller = new AbortController();
+    getEngineEta(
+      trip.tripId,
+      trip.boardingStopId,
+      destinationStopId,
+      trip.serviceDate,
+      controller.signal,
+    )
+      .then((next) => setEngineEta(next))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setEngineEta(null);
+      });
+    return () => controller.abort();
+  }, [trip.tripId, trip.boardingStopId, trip.serviceDate, destinationStopId]);
 
   return (
     <section ref={panel} className="timeline" aria-label="Trip timeline">
@@ -69,6 +93,14 @@ export function TripTimeline({ trip, destinationStopId, onDestinationChange, onC
               ? ` · ${formatDelay(destination.delaySeconds)}`
               : ""}
           </p>
+          {engineEta && (
+            <p className="eta-meta">
+              Engine window {formatClock(new Date(engineEta.etaP50))}–
+              {formatClock(new Date(engineEta.etaP90))} · p95{" "}
+              {formatClock(new Date(engineEta.etaP95))} · {engineEta.dataLabel} · n=
+              {engineEta.sampleSize}
+            </p>
+          )}
         </div>
       )}
       {destination && (destination.status === "cancelled" || destination.status === "skipped") && (

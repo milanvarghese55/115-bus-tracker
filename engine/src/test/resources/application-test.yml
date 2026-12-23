@@ -1,0 +1,6 @@
+transit:
+  demo-gtfs-dir: src/test/resources/fixtures/gtfs
+  demo-snapshot: src/test/resources/fixtures/snapshot.json
+  history-days: 14
+  seed-on-startup: true
+  nta-api-key: ""

@@ -1,0 +1,22 @@
+{
+  "header": { "gtfsRealtimeVersion": "2.0", "timestamp": 1796803200 },
+  "entity": [
+    {
+      "id": "sample-1",
+      "tripUpdate": {
+        "trip": {
+          "tripId": "trip-am",
+          "routeId": "2_115_c_a",
+          "scheduleRelationship": "SCHEDULED"
+        },
+        "stopTimeUpdate": [
+          {
+            "stopSequence": 1,
+            "stopId": "8310B103381",
+            "departure": { "delay": 180 }
+          }
+        ]
+      }
+    }
+  ]
+}

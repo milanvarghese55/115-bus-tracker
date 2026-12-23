@@ -5,3 +5,5 @@ dist/
 coverage/
 *.log
 .DS_Store
+engine/target/
+engine/.mvn/wrapper/maven-wrapper.jar

@@ -7,10 +7,23 @@ import type {
   StopDto,
   TripResponse,
 } from "../../shared/api.ts";
+import type {
+  EngineBoard,
+  EngineDistribution,
+  EngineReliability,
+  EngineStatus,
+} from "../../shared/engine.ts";
 import { ROUTE_VARIANTS, countByRoute, filterByRoutes, isBlocked } from "../../shared/journey.ts";
 import { formatClock, formatDelay, formatDueIn } from "../../shared/time.ts";
 import { getDepartures, getMeta, getTrip } from "./api.ts";
+import {
+  getEngineBoard,
+  getEngineDistribution,
+  getEngineReliability,
+  getEngineStatus,
+} from "./engineApi.ts";
 import { MapView } from "./MapView.tsx";
+import { ReliabilityPanel } from "./ReliabilityPanel.tsx";
 import {
   defaultFavourites,
   readEnabledRoutes,
@@ -65,6 +78,10 @@ export function App() {
   const [trip, setTrip] = useState<TripResponse | null>(null);
   const [tripError, setTripError] = useState<string | null>(null);
   const [destinationStopId, setDestinationStopId] = useState("");
+  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+  const [engineBoard, setEngineBoard] = useState<EngineBoard | null>(null);
+  const [engineDistribution, setEngineDistribution] = useState<EngineDistribution | null>(null);
+  const [engineReliability, setEngineReliability] = useState<EngineReliability | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -134,6 +151,48 @@ export function App() {
 
     void load();
     const timer = window.setInterval(() => void load(), 30_000);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [stopId, directionId]);
+
+  useEffect(() => {
+    if (!stopId) return;
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const loadEngine = async () => {
+      const status = await getEngineStatus(controller.signal);
+      if (cancelled) return;
+      if (!status) {
+        setEngineStatus(null);
+        setEngineBoard(null);
+        setEngineDistribution(null);
+        setEngineReliability(null);
+        return;
+      }
+      const [boardNext, distribution, reliability] = await Promise.all([
+        getEngineBoard(stopId, directionId, controller.signal),
+        getEngineDistribution(stopId, directionId, controller.signal),
+        getEngineReliability(directionId, controller.signal),
+      ]);
+      if (cancelled) return;
+      setEngineStatus(status);
+      setEngineBoard(boardNext);
+      setEngineDistribution(distribution);
+      setEngineReliability(reliability);
+    };
+
+    void loadEngine().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    });
+    const timer = window.setInterval(() => {
+      void loadEngine().catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      });
+    }, 30_000);
     return () => {
       cancelled = true;
       controller.abort();
@@ -367,6 +426,19 @@ export function App() {
                 now={now}
                 selected={visibleDepartures[0].tripId === selectedTripId}
                 onSelect={() => selectTrip(visibleDepartures[0].tripId)}
+                engineRow={
+                  engineBoard?.departures.find(
+                    (row) => row.tripId === visibleDepartures[0].tripId,
+                  ) ?? engineBoard?.departures[0]
+                }
+              />
+            )}
+            {engineStatus && (
+              <ReliabilityPanel
+                status={engineStatus}
+                distribution={engineDistribution}
+                board={engineBoard}
+                reliability={engineReliability}
               />
             )}
             {trip && selectedTripId === visibleDepartures[0]?.tripId && (
@@ -459,11 +531,13 @@ function Hero({
   now,
   selected,
   onSelect,
+  engineRow,
 }: {
   departure: DepartureDto;
   now: number;
   selected: boolean;
   onSelect: () => void;
+  engineRow?: EngineBoard["departures"][number];
 }) {
   const blocked = isBlocked(departure.status);
   const due = formatDueIn(new Date(departure.expected), new Date(now));
@@ -494,6 +568,13 @@ function Hero({
         </span>
         {delay && !blocked && <span className="delay-chip">{delay}</span>}
       </p>
+      {engineRow && !blocked && (
+        <p className="hero-band">
+          Arrival window {formatClock(new Date(engineRow.etaP50))}–
+          {formatClock(new Date(engineRow.etaP90))}
+          <span> · p95 {formatClock(new Date(engineRow.etaP95))}</span>
+        </p>
+      )}
       <p className={`pill status-${departure.status}`}>{STATUS_LABEL[departure.status]}</p>
       <p className="hero-hint">Tap for the stop-by-stop journey</p>
     </button>

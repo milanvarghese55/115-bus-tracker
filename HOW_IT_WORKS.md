@@ -28,12 +28,14 @@ flowchart LR
   Board --> React[React board and map]
 ```
 
-Two programs run in development:
+Two programs run in development for the board:
 
 - Vite serves the React app on port 5173 and proxies `/api` to Express.
 - Express listens on port 3001. It is the only process that talks to the NTA.
 
 One `npm run dev` starts both.
+
+A third process is optional. `docker compose up` starts PostgreSQL, Redis, and the Java engine on port 8080. Vite also proxies `/engine` to that port. If the engine is not running, the React board still loads from Express.
 
 ## What GTFS is
 
@@ -277,3 +279,119 @@ A commuter checks the same two or three stops. The server does not know who they
 
 **Why interpolate demo buses along the shape?**
 The map already draws `shapes.txt`. If the demo bus cut a straight line between stops it would leave the red line at every bend. Snapping stops onto the shape and walking the polyline keeps the badge on the road. Live buses still use the GPS coordinate from the feed.
+
+## The Java ingestion and ETA engine
+
+The TypeScript board answers "when is the next bus?". The Java service answers "how late is this stop usually, and what arrival window should I trust?". It lives in `engine/`, talks to PostgreSQL and Redis, and never replaces Express.
+
+```mermaid
+flowchart TD
+  Start[Startup] --> Load[Load bundled GTFS]
+  Load --> Mode{NTA_API_KEY set?}
+  Mode -->|no| Seed[Seed 28 days of SIMULATED delays]
+  Mode -->|yes| Poll[Poll TripUpdates and Vehicles every 30s]
+  Seed --> Store[(PostgreSQL)]
+  Poll --> Dedup[Unique observation_key]
+  Dedup --> Store
+  Store --> Stats[Pure Java DelayStatistics]
+  Stats --> Cache{Redis reachable?}
+  Cache -->|yes| Hit[Return cached JSON]
+  Cache -->|no| Db[Read PostgreSQL]
+```
+
+### Ingestion pipeline
+
+1. On startup the engine loads `server/data/demo/gtfs` (or `/data/demo/gtfs` in Docker) into `route`, `stop`, `trip` and `stop_time`.
+2. If `NTA_API_KEY` is blank, mode is `DEMO`. `DemoHistorySeeder` walks the last 28 days, maps each date onto a feed date with the same weekday, and writes one delay observation per stop on every trip that ran. Morning (07:00–09:00) and evening (16:00–18:00) peaks, Friday/Monday extra delay, weekend relief, and delay that grows along the trip are all in the generator. A few trips are marked cancelled; a few stops are marked skipped. Every response is labelled `SIMULATED`.
+3. If the key is set, mode is `LIVE`. `NtaPoller` downloads both NTA JSON feeds with the `x-api-key` header, keeps route 115 entities, and persists delays and vehicle positions.
+4. Each poll hashes the raw payload. `ingest_run` has `UNIQUE (feed_kind, snapshot_hash)`, so the same snapshot is a replay. Each observation also has `observation_key`. `INSERT … ON CONFLICT DO NOTHING` means a second poll cannot double-count.
+
+The demo snapshot is ingested once after the history seed, still labelled `SIMULATED`.
+
+### PostgreSQL schema and indexes
+
+Flyway migration `V1__schema.sql` creates the tables. The hot statistics query is:
+
+```sql
+SELECT delay_seconds FROM delay_observation
+WHERE route_id = ? AND stop_id = ? AND direction_id = ? AND hour_of_week = ?
+  AND cancelled = FALSE AND skipped = FALSE;
+```
+
+That is why the composite index is
+
+```sql
+CREATE INDEX delay_obs_hot_idx
+  ON delay_observation (route_id, stop_id, direction_id, hour_of_week, observed_at);
+```
+
+`hour_of_week` is Monday 00:00 = 0 through Sunday 23:00 = 167, in `Europe/Dublin`. Fallback queries use `(route_id, stop_id, direction_id, day_type)` and `(route_id, direction_id)`.
+
+After `ANALYZE`, `EXPLAIN ANALYZE` on the seeded database (44,372 delay rows) used `delay_obs_hot_idx` for the hour query: **Execution Time: 0.088 ms**, 7 rows. The weekday fallback used `delay_obs_stop_day_idx`: **Execution Time: 0.977 ms**, 690 rows. Before `ANALYZE`, the planner preferred the broader route-direction index and filtered tens of thousands of rows, which is why the seeder runs `ANALYZE delay_observation` when it finishes.
+
+Cancelled and skipped rows stay in the table so a reliability report can count them later. They are excluded from delay percentiles.
+
+### Redis caching
+
+Hot keys are namespaced with `engine:v{cache_version}:…`. Board and ETA TTL is 30 seconds. Distribution and reliability TTL is 300 seconds. A successful ingest that inserts at least one row bumps `cache_version`, so old keys are simply never read again.
+
+`EngineCache` catches every Redis exception and returns a miss. The query then hits PostgreSQL. A paused Redis still produced HTTP 200; it did not produce a 500. Actuator exposes `transit.cache.hits`, `transit.cache.misses` and `transit.cache.fallbacks`, and `/actuator/prometheus` scrapes them.
+
+### ST221 statistics
+
+`DelayStatistics` is plain Java. It has no Spring imports, so a unit test can check it with a calculator.
+
+For a sample \(x_1,\ldots,x_n\):
+
+- Mean: \(\bar{x} = \frac{1}{n}\sum x_i\)
+- Sample standard deviation: \(s = \sqrt{\frac{1}{n-1}\sum (x_i-\bar{x})^2}\)
+- Percentile, nearest rank: sort the sample, take rank \(\lceil p \cdot n \rceil\)
+- On time: delay \(\le 120\) seconds, the same threshold the board uses
+- 95% CI for the mean: \(\bar{x} \pm t_{n-1,0.975}\, s/\sqrt{n}\) when \(n < 30\), and \(z = 1.96\) when \(n \ge 30\)
+- Wilson score interval for the on-time proportion, which stays inside \([0,1]\)
+
+Worked example, the same numbers as `DelayStatisticsTest`. Delays: \(0, 30, 60, 90, 240\).
+
+- \(n = 5\)
+- mean \(= 420 / 5 = 84\)
+- squared deviations \(7056, 2916, 576, 36, 24336\), sum \(34920\)
+- sample variance \(34920 / 4 = 8730\), \(s = \sqrt{8730} \approx 93.43\)
+- p50 rank \(\lceil 2.5 \rceil = 3\), so p50 \(= 60\)
+- p90 and p95 ranks are 5, so both are \(240\)
+- on-time rate \(= 4/5 = 0.8\)
+- \(n < 30\), so the mean CI uses \(t_4 = 2.776\)
+
+If \(n < 8\), confidence is `LOW`. The query then walks a hierarchy: stop+hour → stop+day-type → route+direction → timetable. That avoids quoting a p95 from three buses as if it were a law.
+
+### Probabilistic ETA
+
+`ProbabilisticEtaEngine` is also plain Java. If there is no live delay, the arrival window is scheduled time plus the destination p50 / p90 / p95. If the feed says the bus is already \(d\) seconds late, the predicted delay is at least \(d\), plus any extra delay the history says still accumulates after the boarding stop. A bus cannot become less late than it already is without a new observation.
+
+## Interview Q&A for the engine
+
+**Why a second backend instead of putting history in Express?**
+The board is a 30-second snapshot. History, SQL indexes, and a cache are a different job. Keeping them in Java also matches the Java and SQL modules already taught, and the statistics classes stay easy to unit-test.
+
+**Why JDBC instead of JPA?**
+The hot path is a handful of SELECTs with composite indexes. Explicit SQL is what an interviewer can ask you to write on a whiteboard, and `EXPLAIN ANALYZE` talks about those statements directly.
+
+**How do you stop a double poll from doubling the mean?**
+Two unique constraints. The run is unique on `(feed_kind, snapshot_hash)`. The observation is unique on `observation_key`, which includes the feed timestamp (or the demo service date), trip, stop and sequence. The second insert is a no-op.
+
+**Why nearest-rank percentiles?**
+They are easy to defend: sort, pick a rank, done. Linear interpolation looks smoother and is harder to recompute by hand in an interview.
+
+**Why Wilson instead of \(\hat{p} \pm 1.96\sqrt{\hat{p}(1-\hat{p})/n}\)?**
+The normal interval can fall outside \([0,1]\) and is poor when \(n\) is small or the on-time rate is near 0 or 1. Wilson stays inside the unit interval.
+
+**Why fall back when \(n\) is small?**
+A p95 from four observations is false precision. The API still returns the sample, but `confidence` and `fallbackLevel` say how far we had to widen the bucket.
+
+**What happens if Redis dies?**
+The cache client catches the error, increments `transit.cache.fallbacks`, and the service reads PostgreSQL. The Testcontainers test stops Redis and still expects HTTP 200.
+
+**Why label demo history `SIMULATED`?**
+The timetable is real. The delays are generated. Calling them live would be dishonest in a demo, and a recruiter should see the same banner idea as the TypeScript board.
+
+**How would you scale past route 115?**
+Keep one national poller, partition `delay_observation` by route, and keep the same indexes. The expensive part is still the national GTFS-RT payload, which should be fetched once, not once per browser.
